@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Static CLI
+
+on:
+  workflow_dispatch:
+    inputs:
+      arch:
+        description: Linux architecture
+        type: choice
+        required: true
+        default: x86_64
+        options: [x86_64, aarch64]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  cli:
+    name: Static Linux CLI (${{ inputs.arch }})
+    runs-on: ${{ inputs.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Check the requested architecture
+        env:
+          CLI_ARCH: ${{ inputs.arch }}
+        run: |
+          if [ "$(uname -m)" != "$CLI_ARCH" ]; then
+            echo "::error::Requested $CLI_ARCH, but the runner is $(uname -m)." >&2
+            exit 1
+          fi
+      - name: Install the pinned Rust toolchain and musl target
+        run: |
+          toolchain=$(python3 -c 'import tomllib; print(tomllib.load(open("rust-toolchain.toml", "rb"))["toolchain"]["channel"])')
+          rustup toolchain install "$toolchain" --profile minimal
+          rustup target add "$(uname -m)-unknown-linux-musl" --toolchain "$toolchain"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: static-cli-${{ inputs.arch }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Install musl build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends musl-tools
+      - name: Build and package the static CLI
+        run: |
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
+          bash desktop/packaging/linux/build-cli.sh
+          bash desktop/packaging/linux/build-cli-tarball.sh "$version"
+      - name: Check the static CLI on Ubuntu 20.04
+        run: |
+          docker run --rm --network none \
+            -v "$PWD/target/$(uname -m)-unknown-linux-musl/release/nectarlink:/usr/local/bin/nectarlink:ro" \
+            ubuntu:20.04 bash -euc '
+              nectarlink --version
+              nectarlink --help >/dev/null
+              nectarlink --data-dir /tmp/nectarlink-check daemon --check >/dev/null'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: static-cli-linux-${{ inputs.arch }}
+          path: dist/*-cli.tar.xz

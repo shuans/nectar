@@ -125,7 +125,7 @@ jobs:
         run: cargo fmt --all --check
       - name: Check the workflow shell scripts
         if: matrix.os == 'ubuntu-latest'
-        run: shellcheck .github/scripts/*.sh
+        run: shellcheck .github/scripts/*.sh desktop/packaging/linux/build-cli.sh desktop/packaging/linux/build-cli-tarball.sh
       - name: Log lines keep personal details out
         if: matrix.os == 'ubuntu-latest'
         run: |
@@ -151,12 +151,30 @@ jobs:
       - name: The ffi's Kotlin bindings are the recorded ones
         if: matrix.os == 'ubuntu-latest' && needs.changes.outputs.core == 'true'
         run: python3 core/nectarlink-ffi/check-bindings.py
-      - name: Build and package the Linux ARM64 CLI
-        if: matrix.os == 'ubuntu-24.04-arm'
+      - name: Build and package the static Linux CLI
+        if: needs.changes.outputs.core == 'true' && startsWith(matrix.os, 'ubuntu-')
         run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends musl-tools
+          rustup target add "$(uname -m)-unknown-linux-musl"
           version=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
-          cargo build --locked --release -p nectarlink-cli
+          bash desktop/packaging/linux/build-cli.sh
           bash desktop/packaging/linux/build-cli-tarball.sh "$version"
+      - name: Check the static CLI on Ubuntu 20.04
+        if: needs.changes.outputs.core == 'true' && startsWith(matrix.os, 'ubuntu-')
+        run: |
+          docker run --rm --network none \
+            -v "$PWD/target/$(uname -m)-unknown-linux-musl/release/nectarlink:/usr/local/bin/nectarlink:ro" \
+            ubuntu:20.04 bash -euc '
+              nectarlink --version
+              nectarlink --help >/dev/null
+              nectarlink --data-dir /tmp/nectarlink-check daemon --check >/dev/null'
+      - name: Keep the static CLI archive
+        if: needs.changes.outputs.core == 'true' && startsWith(matrix.os, 'ubuntu-')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: static-cli-${{ matrix.os }}
+          path: dist/*-cli.tar.xz
       - name: Generated files are up to date
         if: matrix.os == 'ubuntu-latest'
         run: |

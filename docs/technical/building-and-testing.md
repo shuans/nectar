@@ -49,13 +49,30 @@ To run the headless CLI (`core/nectarlink-cli/`):
 cargo run -p nectarlink-cli -- --help
 ```
 
-On 64-bit ARM Linux, the CLI can be built natively with:
+On x86_64 or ARM64 Linux, build the standalone CLI statically with musl.
+Install the pinned Rust toolchain first, then on Debian or Ubuntu:
 
 ```sh
-cargo build --locked --release -p nectarlink-cli
+sudo apt-get install musl-tools
+rustup target add "$(uname -m)-unknown-linux-musl"
+bash desktop/packaging/linux/build-cli.sh
 ```
 
-The release archive is built on Ubuntu 24.04 ARM and needs glibc 2.39 or newer.
+The binary is `target/<arch>-unknown-linux-musl/release/nectarlink`. It has no
+glibc or shared-library dependency, so it can run on older distributions such
+as Ubuntu 20.04. The x86_64 build uses the baseline x86-64 instruction set for
+both Rust and C dependencies, including older processors without AVX2.
+The ARM64 build uses baseline ARMv8-A. Build each architecture on a native
+Linux host with its musl compiler; these commands do not cross-compile.
+
+To check and package the binary with its licenses, example config and systemd
+units, run `bash desktop/packaging/linux/build-cli-tarball.sh VERSION`.
+Packaging rejects binaries with a dynamic loader or shared-library dependencies.
+The desktop packages retain their separate glibc requirements.
+
+For a CLI-only build on GitHub, run the **Static CLI** Actions workflow
+(`cli.yml`) and choose `x86_64` or `aarch64`. It uploads the checked archive
+as an artifact without building the desktop or Android apps.
 
 ### 2. Windows Desktop Application (`nectarlink-desktop`)
 

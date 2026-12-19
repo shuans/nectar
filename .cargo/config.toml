@@ -4,6 +4,20 @@
 [env]
 CXXFLAGS_x86_64_pc_windows_msvc = "/utf-8"
 CXXFLAGS_aarch64_pc_windows_msvc = "/utf-8"
+# Native dependencies of the standalone Linux CLI use the same musl runtime
+# and baseline CPU as its Rust code, independently of the build machine.
+CC_x86_64_unknown_linux_musl = "musl-gcc"
+CFLAGS_x86_64_unknown_linux_musl = "-march=x86-64 -mtune=generic"
+CC_aarch64_unknown_linux_musl = "musl-gcc"
+CFLAGS_aarch64_unknown_linux_musl = "-march=armv8-a -mtune=generic"
+
+[target.x86_64-unknown-linux-musl]
+linker = "musl-gcc"
+rustflags = ["-C", "target-cpu=x86-64", "-C", "target-feature=+crt-static"]
+
+[target.aarch64-unknown-linux-musl]
+linker = "musl-gcc"
+rustflags = ["-C", "target-cpu=generic", "-C", "target-feature=+crt-static"]
 
 [alias]
 # Repository automation (code generation, checks): see tools/xtask.

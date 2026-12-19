@@ -78,9 +78,15 @@ class PullRequests(unittest.TestCase):
         self.assertNotIn("android", ran(result))
 
     def test_cli_builds_the_arm64_tarball(self):
-        result = pr("core/nectarlink-cli/src/main.rs")
-        self.assertIn("ubuntu-24.04-arm", result["core_os"])
-        self.assertNotIn("desktop", ran(result))
+        for path in (
+            "core/nectarlink-cli/src/main.rs",
+            "desktop/packaging/linux/build-cli.sh",
+            "desktop/packaging/linux/build-cli-tarball.sh",
+        ):
+            result = pr(path)
+            self.assertIn("core", ran(result), path)
+            self.assertIn("ubuntu-24.04-arm", result["core_os"], path)
+            self.assertNotIn("desktop", ran(result), path)
 
     def test_mac_code_runs_the_macos_release_build(self):
         for path in (
