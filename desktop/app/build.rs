@@ -690,6 +690,14 @@ fn capture_shaders() {
 }
 
 fn main() {
+    println!("cargo::rerun-if-env-changed=NECTARLINK_STATIC_QT_LINK_ARGS");
+    if let Some(path) = std::env::var_os("NECTARLINK_STATIC_QT_LINK_ARGS") {
+        assert_eq!(std::env::var("CARGO_CFG_TARGET_OS").as_deref(), Ok("linux"));
+        let path = PathBuf::from(path);
+        assert!(path.is_file(), "missing static Qt linker response file: {}", path.display());
+        println!("cargo::rerun-if-changed={}", path.display());
+        println!("cargo::rustc-link-arg-bin=nectarlink-desktop=@{}", path.display());
+    }
     println!("cargo::rustc-check-cfg=cfg(linux_ffmpeg_video)");
     println!("cargo::rustc-check-cfg=cfg(linux_gst_nvenc)");
     println!("cargo::rustc-check-cfg=cfg(linux_layer_shell)");

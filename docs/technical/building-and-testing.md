@@ -86,6 +86,21 @@ cargo build --release -p nectarlink-desktop
 
 The compiled executable is placed at `target/release/nectarlink-desktop.exe`.
 
+For older x86_64 Linux desktops, run the **Static Linux Desktop** Actions
+workflow (`desktop-static.yml`). It builds Qt 6.12.0 and its QML, X11, Wayland
+and input-method plugins statically inside Ubuntu 20.04 with GCC 10 and the
+baseline x86-64 instruction set. The desktop still uses the system's glibc
+(2.31 or newer), display server and OpenGL drivers. Matching FFmpeg libraries
+are included for phone mirroring and audio; this is a Qt-static build, not a
+fully static musl executable.
+
+Download `desktop-linux-x86_64-qt-static`, extract its `.tar.gz`, then run
+`./run.sh` from the extracted directory in your graphical session. No Qt
+installation is needed. The workflow rejects dynamically linked Qt and newer
+glibc symbols, checks the media codecs, then opens Home and Settings in a
+fresh Ubuntu 20.04 container without Qt installed. Qt's first source build
+takes longer; the installed dependencies are cached for subsequent builds.
+
 ### 3. Windows Virtual Camera DLL (`nectarlink-vcam`)
 
 ```powershell

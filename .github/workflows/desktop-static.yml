@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Static Linux Desktop
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    name: Qt static desktop (Ubuntu 20.04, x86_64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      DEPENDENCY_CACHE: /tmp/nectarlink-static-desktop
+      # Bump when changing the Qt/FFmpeg dependency configuration.
+      DEPENDENCY_KEY: qt-static-6.12.0-focal-gcc10-ffmpeg7.1.1-v1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        id: dependencies
+        with:
+          path: ${{ env.DEPENDENCY_CACHE }}
+          key: ${{ env.DEPENDENCY_KEY }}
+      - name: Build static Qt and matching FFmpeg against Ubuntu 20.04
+        run: |
+          mkdir -p "$DEPENDENCY_CACHE"
+          docker run --rm -v "$PWD:/work" -w /work \
+            -v "$DEPENDENCY_CACHE:/opt/nectarlink-static-deps" \
+            -e NECTARLINK_CONTAINER_BUILD=1 -e STATIC_DESKTOP_DEPS=/opt/nectarlink-static-deps \
+            -e BUILD_JOBS=2 ubuntu:20.04 \
+            bash desktop/packaging/linux/build-static-desktop.sh prepare
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        if: steps.dependencies.outputs.cache-hit != 'true'
+        with:
+          path: ${{ env.DEPENDENCY_CACHE }}
+          key: ${{ env.DEPENDENCY_KEY }}
+      - name: Build and package the Qt static desktop
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work \
+            -v "$DEPENDENCY_CACHE:/opt/nectarlink-static-deps" \
+            -e NECTARLINK_CONTAINER_BUILD=1 -e STATIC_DESKTOP_DEPS=/opt/nectarlink-static-deps \
+            -e BUILD_JOBS=2 ubuntu:20.04 \
+            bash desktop/packaging/linux/build-static-desktop.sh build
+      - name: Check the packaged UI in a fresh Ubuntu 20.04 without Qt
+        run: |
+          docker run --rm -v "$PWD/dist:/dist:ro" -v "$PWD/desktop/packaging/linux/static-qt:/checks:ro" \
+            ubuntu:20.04 bash -euc '
+              apt-get update
+              apt-get install -y --no-install-recommends python3 binutils libc-bin \
+                libgl1-mesa-dri libegl1 libx11-6 libx11-xcb1 libxcb1 libxcb-cursor0 \
+                libxcb-util1 libxcb-render0 libxcb-render-util0 libxcb-shape0 libxcb-randr0 \
+                libxcb-xfixes0 libxcb-sync1 libxcb-xinerama0 libxcb-xkb1 libxcb-keysyms1 \
+                libxcb-image0 libxcb-icccm4 libxcb-present0 libxkbcommon0 libxkbcommon-x11-0 \
+                libxi6 libxrender1 libxrandr2 libxcursor1 libxcomposite1 libxext6 libxfixes3 \
+                libxtst6 libwayland-client0 libwayland-cursor0 libwayland-egl1 libdbus-1-3 \
+                libfontconfig1 dbus-x11 xvfb xauth xz-utils
+              mkdir /tmp/package
+              tar -xzf /dist/*-qt-static.tar.gz -C /tmp/package
+              package=$(find /tmp/package -mindepth 1 -maxdepth 1 -type d)
+              bash /checks/check-package.sh "$package"
+              bash /checks/check-ui.sh "$package"'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: desktop-linux-x86_64-qt-static
+          path: dist/*-qt-static.tar.gz

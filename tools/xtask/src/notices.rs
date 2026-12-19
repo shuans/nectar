@@ -100,6 +100,7 @@ struct Args<'a> {
     targets: Vec<&'a str>,
     /// The Qt install the package bundles, and the folder the package ships.
     qt: Option<(&'a str, &'a str)>,
+    static_qt: bool,
 }
 
 /// `<out> [--target <triple>]... [--qt <dir> --shipped <dir>]`.
@@ -109,11 +110,13 @@ fn parse_args<'a>(args: &[&'a str]) -> Result<Args<'a>> {
     let [out, rest @ ..] = args else { bail!(usage) };
     let mut targets = Vec::new();
     let (mut qt, mut shipped) = (None, None);
+    let mut static_qt = false;
     for pair in rest.chunks(2) {
         match pair {
             ["--target", target] => targets.push(*target),
             ["--qt", dir] if qt.is_none() => qt = Some(*dir),
             ["--shipped", dir] if shipped.is_none() => shipped = Some(*dir),
+            ["--qt-linkage", "static"] if !static_qt => static_qt = true,
             _ => bail!(usage),
         }
     }
@@ -125,12 +128,18 @@ fn parse_args<'a>(args: &[&'a str]) -> Result<Args<'a>> {
         (None, None) => None,
         _ => bail!("--qt and --shipped go together: the Qt the package bundles, and the folder it ships"),
     };
-    Ok(Args { out, targets, qt })
+    if static_qt && (qt.is_none() || targets.iter().any(|target| !target.contains("-linux-"))) {
+        bail!("--qt-linkage static requires a Linux target, --qt and --shipped");
+    }
+    Ok(Args { out, targets, qt, static_qt })
 }
 
 pub fn run(args: &[&str]) -> Result<()> {
     let cli = args.first() == Some(&"--cli");
-    let Args { out, targets, qt } = parse_args(if cli { &args[1..] } else { args })?;
+    let Args { out, targets, qt, static_qt } = parse_args(if cli { &args[1..] } else { args })?;
+    if cli && static_qt {
+        bail!("the CLI does not link Qt");
+    }
     let os = Os::from_target(targets[0])?;
     for &target in &targets {
         if Os::from_target(target)? != os {
@@ -178,13 +187,22 @@ pub fn run(args: &[&str]) -> Result<()> {
             Os::Linux | Os::Mac => "LICENSE",
         }
     )?;
-    write_qt(&mut text, &root, os)?;
+    if static_qt {
+        writeln!(text, "Qt 6.12.0 and its plugins are statically linked under the GPL version 3.")?;
+        writeln!(text, "Qt source: https://download.qt.io/archive/qt/6.12/6.12.0/single/")?;
+        writeln!(text, "This build uses Qt's bundled Unicode support without ICU.")?;
+        writeln!(text, "FFmpeg 7.1.1 is bundled under the GPL; see licenses/ffmpeg/.")?;
+    } else {
+        write_qt(&mut text, &root, os)?;
+    }
     if let Some(qt_code) = &qt_code {
         write_qt_third_party(&mut text, &root, qt_code)?;
     }
     if os == Os::Linux {
-        write_icu(&mut text, &root)?;
-        write_ffmpeg(&mut text, &root)?;
+        if !static_qt {
+            write_icu(&mut text, &root)?;
+            write_ffmpeg(&mut text, &root)?;
+        }
         let protocol = include_str!("../../../desktop/app/cpp/protocols/hyprland-focus-grab-v1.xml");
         let (_, copyright) = protocol.split_once("<copyright>").context("missing focus-grab license")?;
         let (copyright, _) = copyright.split_once("</copyright>").context("invalid focus-grab license")?;
@@ -643,16 +661,21 @@ mod tests {
     fn takes_one_target_several_or_none() {
         assert_eq!(
             parse_args(&["out.txt"]).unwrap(),
-            Args { out: "out.txt", targets: vec![DEFAULT_TARGET], qt: None }
+            Args { out: "out.txt", targets: vec![DEFAULT_TARGET], qt: None, static_qt: false }
         );
         assert_eq!(
             parse_args(&["out.txt", "--target", "x86_64-unknown-linux-gnu"]).unwrap(),
-            Args { out: "out.txt", targets: vec!["x86_64-unknown-linux-gnu"], qt: None }
+            Args { out: "out.txt", targets: vec!["x86_64-unknown-linux-gnu"], qt: None, static_qt: false }
         );
         assert_eq!(
             parse_args(&["n.txt", "--target", "aarch64-apple-darwin", "--target", "x86_64-apple-darwin"])
                 .unwrap(),
-            Args { out: "n.txt", targets: vec!["aarch64-apple-darwin", "x86_64-apple-darwin"], qt: None }
+            Args {
+                out: "n.txt",
+                targets: vec!["aarch64-apple-darwin", "x86_64-apple-darwin"],
+                qt: None,
+                static_qt: false
+            }
         );
         assert!(parse_args(&[]).is_err());
         assert!(parse_args(&["out.txt", "--target"]).is_err());
@@ -675,12 +698,33 @@ mod tests {
             Args {
                 out: "n.txt",
                 targets: vec!["x86_64-unknown-linux-gnu"],
-                qt: Some(("/qt/6.12.0/gcc_64", "pkg"))
+                qt: Some(("/qt/6.12.0/gcc_64", "pkg")),
+                static_qt: false
             }
         );
         assert!(parse_args(&["n.txt", "--qt", "/qt"]).is_err());
         assert!(parse_args(&["n.txt", "--shipped", "pkg"]).is_err());
         assert!(parse_args(&["n.txt", "--qt", "/a", "--qt", "/b", "--shipped", "pkg"]).is_err());
+    }
+
+    #[test]
+    fn static_qt_requires_the_linux_installation() {
+        let args = [
+            "n.txt",
+            "--target",
+            "x86_64-unknown-linux-gnu",
+            "--qt",
+            "/qt",
+            "--shipped",
+            "/qt",
+            "--qt-linkage",
+            "static",
+        ];
+        assert!(parse_args(&args).unwrap().static_qt);
+        assert!(parse_args(&["n.txt", "--qt-linkage", "static"]).is_err());
+        let mut invalid = args;
+        invalid[2] = "x86_64-apple-darwin";
+        assert!(parse_args(&invalid).is_err());
     }
 
     fn component(name: &str, version: &str, license: &str, copyright: &str) -> qt_sbom::Component {
