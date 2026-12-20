@@ -228,7 +228,7 @@ NectarLink Desktop for x86_64 Linux (Ubuntu 20.04 / glibc 2.31 or newer)
 Run ./run.sh from your graphical desktop session.
 Qt 6.12.0 and its X11, Wayland, input-method and QML plugins are included.
 FFmpeg 7.1.1 and its codec libraries are included in lib/.
-The system's glibc, X11/Wayland, fontconfig, D-Bus and OpenGL drivers are required.
+The system's glibc, X11/Wayland, fontconfig, D-Bus, libopengl0 and OpenGL drivers are required.
 Sources: https://github.com/shuans/nectar and the URLs in THIRD-PARTY-NOTICES.txt.
 README
 

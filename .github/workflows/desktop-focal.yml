@@ -65,11 +65,12 @@ jobs:
           key: focal-desktop-gcc10-qt6.12.0-rust-bfd-v2-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
       - name: Check all libraries and the UI in a fresh Ubuntu 20.04 without Qt
         run: |
-          docker run --rm -v "$PWD/dist:/dist:ro" -v "$PWD/desktop/packaging/linux:/checks:ro" \
+          docker run --rm -e DEBIAN_FRONTEND=noninteractive \
+            -v "$PWD/dist:/dist:ro" -v "$PWD/desktop/packaging/linux:/checks:ro" \
             ubuntu:20.04 bash -euc '
               apt-get update
               apt-get install -y --no-install-recommends python3 binutils libc-bin \
-                libgl1-mesa-dri libglx-mesa0 libegl-mesa0 libegl1 libglib2.0-0 libx11-6 libx11-xcb1 libxcb1 libxcb-cursor0 \
+                libgl1-mesa-dri libglx-mesa0 libegl-mesa0 libegl1 libopengl0 libglib2.0-0 libx11-6 libx11-xcb1 libxcb1 libxcb-cursor0 \
                 libxcb-util1 libxcb-render0 libxcb-render-util0 libxcb-shape0 libxcb-randr0 \
                 libxcb-xfixes0 libxcb-sync1 libxcb-xinerama0 libxcb-xkb1 libxcb-keysyms1 \
                 libxcb-image0 libxcb-icccm4 libxcb-present0 libxkbcommon0 libxkbcommon-x11-0 \

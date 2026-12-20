@@ -91,7 +91,8 @@ For an older x86_64 Linux desktop, run **Ubuntu 20.04 Linux Desktop**
 6.12.0 from source inside Ubuntu 20.04, using GCC 10 and baseline x86-64
 instructions. The archive includes private Qt, QML, input-method and FFmpeg
 libraries. It uses the host's glibc 2.31 or newer, display server and graphics
-drivers, and does not require replacing Ubuntu 20.04's system Qt 5. Download
+drivers (including the distribution's `libopengl0` runtime), and does not require
+replacing Ubuntu 20.04's system Qt 5. Download
 `desktop-linux-x86_64-ubuntu20.04`, extract its `.tar.gz` and run `./run.sh`.
 CI verifies every bundled ELF library (including QML and platform plugins),
 rejects glibc symbols newer than 2.31, and opens Home and Settings in a fresh
