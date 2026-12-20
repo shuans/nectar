@@ -20,6 +20,20 @@ def dependencies(path):
             yield Path(match[1])
 
 
+def package_owner(library):
+    library = Path(library)
+    resolved = library.resolve(strict=True)
+    output = subprocess.check_output(['dpkg-query', '-S', '*/' + library.name], text=True)
+    owners = set()
+    for line in output.splitlines():
+        owner, installed_path = line.rsplit(': ', 1)
+        if Path(installed_path).resolve(strict=True) == resolved:
+            owners.add(owner.split(':', 1)[0])
+    if len(owners) != 1:
+        raise RuntimeError(f'Cannot identify one package owning {library}:\n{output}')
+    return owners.pop()
+
+
 def bundle(ffmpeg, executable, destination):
     destination = Path(destination)
     library_dir = destination / "lib"
@@ -41,8 +55,7 @@ def bundle(ffmpeg, executable, destination):
             continue
         shutil.copy2(library, library_dir / library.name, follow_symlinks=True)
         if library not in private:
-            owner = subprocess.check_output(["dpkg-query", "-S", str(library.resolve())], text=True)
-            package = owner.split(": ", 1)[0].split(":", 1)[0]
+            package = package_owner(library)
             copyright_file = Path("/usr/share/doc") / package / "copyright"
             shutil.copy2(copyright_file, copyright_dir / f"{package}.txt")
 
