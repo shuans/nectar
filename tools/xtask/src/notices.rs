@@ -106,8 +106,7 @@ struct Args<'a> {
 
 /// `<out> [--target <triple>]... [--qt <dir> --shipped <dir>]`.
 fn parse_args<'a>(args: &[&'a str]) -> Result<Args<'a>> {
-    let usage =
-        "usage: cargo xtask notices <out file> [--target <triple>]... [--qt <Qt folder> --shipped <folder>] [--qt-linkage static|shared]";
+    let usage = "usage: cargo xtask notices <out file> [--target <triple>]... [--qt <Qt folder> --shipped <folder>] [--qt-linkage static|shared]";
     let [out, rest @ ..] = args else { bail!(usage) };
     let mut targets = Vec::new();
     let (mut qt, mut shipped) = (None, None);
