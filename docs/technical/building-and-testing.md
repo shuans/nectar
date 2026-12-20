@@ -86,7 +86,19 @@ cargo build --release -p nectarlink-desktop
 
 The compiled executable is placed at `target/release/nectarlink-desktop.exe`.
 
-For older x86_64 Linux desktops, run the **Static Linux Desktop** Actions
+For an older x86_64 Linux desktop, run **Ubuntu 20.04 Linux Desktop**
+(`desktop-focal.yml`) in GitHub Actions. It builds both the app and shared Qt
+6.12.0 from source inside Ubuntu 20.04, using GCC 10 and baseline x86-64
+instructions. The archive includes private Qt, QML, input-method and FFmpeg
+libraries. It uses the host's glibc 2.31 or newer, display server and graphics
+drivers, and does not require replacing Ubuntu 20.04's system Qt 5. Download
+`desktop-linux-x86_64-ubuntu20.04`, extract its `.tar.gz` and run `./run.sh`.
+CI verifies every bundled ELF library (including QML and platform plugins),
+rejects glibc symbols newer than 2.31, and opens Home and Settings in a fresh
+Ubuntu 20.04 container without Qt installed. Builds run in GitHub, not on the
+local machine. The first Qt source build takes longer; dependencies are cached.
+
+For Qt static linking, run the **Static Linux Desktop** Actions
 workflow (`desktop-static.yml`). It builds Qt 6.12.0 and its QML, X11, Wayland
 and input-method plugins statically inside Ubuntu 20.04 with GCC 10 and the
 baseline x86-64 instruction set. The desktop still uses the system's glibc

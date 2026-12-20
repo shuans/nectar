@@ -28,9 +28,9 @@ jobs:
           mkdir -p "$DEPENDENCY_CACHE"
           docker run --rm -v "$PWD:/work" -w /work \
             -v "$DEPENDENCY_CACHE:/opt/nectarlink-static-deps" \
-            -e NECTARLINK_CONTAINER_BUILD=1 -e STATIC_DESKTOP_DEPS=/opt/nectarlink-static-deps \
+            -e NECTARLINK_CONTAINER_BUILD=1 -e FOCAL_DESKTOP_DEPS=/opt/nectarlink-static-deps -e QT_LINKAGE=static \
             -e BUILD_JOBS=2 ubuntu:20.04 \
-            bash desktop/packaging/linux/build-static-desktop.sh prepare
+            bash desktop/packaging/linux/build-focal-desktop.sh prepare
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         if: steps.dependencies.outputs.cache-hit != 'true'
         with:
@@ -40,12 +40,12 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/work" -w /work \
             -v "$DEPENDENCY_CACHE:/opt/nectarlink-static-deps" \
-            -e NECTARLINK_CONTAINER_BUILD=1 -e STATIC_DESKTOP_DEPS=/opt/nectarlink-static-deps \
+            -e NECTARLINK_CONTAINER_BUILD=1 -e FOCAL_DESKTOP_DEPS=/opt/nectarlink-static-deps -e QT_LINKAGE=static \
             -e BUILD_JOBS=2 ubuntu:20.04 \
-            bash desktop/packaging/linux/build-static-desktop.sh build
+            bash desktop/packaging/linux/build-focal-desktop.sh build
       - name: Check the packaged UI in a fresh Ubuntu 20.04 without Qt
         run: |
-          docker run --rm -v "$PWD/dist:/dist:ro" -v "$PWD/desktop/packaging/linux/static-qt:/checks:ro" \
+          docker run --rm -v "$PWD/dist:/dist:ro" -v "$PWD/desktop/packaging/linux:/checks:ro" \
             ubuntu:20.04 bash -euc '
               apt-get update
               apt-get install -y --no-install-recommends python3 binutils libc-bin \
@@ -59,8 +59,8 @@ jobs:
               mkdir /tmp/package
               tar -xzf /dist/*-qt-static.tar.gz -C /tmp/package
               package=$(find /tmp/package -mindepth 1 -maxdepth 1 -type d)
-              bash /checks/check-package.sh "$package"
-              bash /checks/check-ui.sh "$package"'
+              bash /checks/check-focal-package.sh "$package" static
+              bash /checks/check-focal-ui.sh "$package"'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: desktop-linux-x86_64-qt-static

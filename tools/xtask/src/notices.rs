@@ -100,23 +100,26 @@ struct Args<'a> {
     targets: Vec<&'a str>,
     /// The Qt install the package bundles, and the folder the package ships.
     qt: Option<(&'a str, &'a str)>,
-    static_qt: bool,
+    /// Source-built Qt without ICU, and bundled FFmpeg for Ubuntu 20.04.
+    qt_linkage: Option<&'a str>,
 }
 
 /// `<out> [--target <triple>]... [--qt <dir> --shipped <dir>]`.
 fn parse_args<'a>(args: &[&'a str]) -> Result<Args<'a>> {
     let usage =
-        "usage: cargo xtask notices <out file> [--target <triple>]... [--qt <Qt folder> --shipped <folder>]";
+        "usage: cargo xtask notices <out file> [--target <triple>]... [--qt <Qt folder> --shipped <folder>] [--qt-linkage static|shared]";
     let [out, rest @ ..] = args else { bail!(usage) };
     let mut targets = Vec::new();
     let (mut qt, mut shipped) = (None, None);
-    let mut static_qt = false;
+    let mut qt_linkage = None;
     for pair in rest.chunks(2) {
         match pair {
             ["--target", target] => targets.push(*target),
             ["--qt", dir] if qt.is_none() => qt = Some(*dir),
             ["--shipped", dir] if shipped.is_none() => shipped = Some(*dir),
-            ["--qt-linkage", "static"] if !static_qt => static_qt = true,
+            ["--qt-linkage", linkage @ ("static" | "shared")] if qt_linkage.is_none() => {
+                qt_linkage = Some(*linkage);
+            }
             _ => bail!(usage),
         }
     }
@@ -128,16 +131,16 @@ fn parse_args<'a>(args: &[&'a str]) -> Result<Args<'a>> {
         (None, None) => None,
         _ => bail!("--qt and --shipped go together: the Qt the package bundles, and the folder it ships"),
     };
-    if static_qt && (qt.is_none() || targets.iter().any(|target| !target.contains("-linux-"))) {
-        bail!("--qt-linkage static requires a Linux target, --qt and --shipped");
+    if qt_linkage.is_some() && (qt.is_none() || targets.iter().any(|target| !target.contains("-linux-"))) {
+        bail!("--qt-linkage requires a Linux target, --qt and --shipped");
     }
-    Ok(Args { out, targets, qt, static_qt })
+    Ok(Args { out, targets, qt, qt_linkage })
 }
 
 pub fn run(args: &[&str]) -> Result<()> {
     let cli = args.first() == Some(&"--cli");
-    let Args { out, targets, qt, static_qt } = parse_args(if cli { &args[1..] } else { args })?;
-    if cli && static_qt {
+    let Args { out, targets, qt, qt_linkage } = parse_args(if cli { &args[1..] } else { args })?;
+    if cli && qt_linkage.is_some() {
         bail!("the CLI does not link Qt");
     }
     let os = Os::from_target(targets[0])?;
@@ -187,8 +190,9 @@ pub fn run(args: &[&str]) -> Result<()> {
             Os::Linux | Os::Mac => "LICENSE",
         }
     )?;
-    if static_qt {
-        writeln!(text, "Qt 6.12.0 and its plugins are statically linked under the GPL version 3.")?;
+    if let Some(linkage) = qt_linkage {
+        let linking = if linkage == "static" { "statically" } else { "dynamically" };
+        writeln!(text, "Qt 6.12.0 and its plugins are {linking} linked under the GPL version 3.")?;
         writeln!(text, "Qt source: https://download.qt.io/archive/qt/6.12/6.12.0/single/")?;
         writeln!(text, "This build uses Qt's bundled Unicode support without ICU.")?;
         writeln!(text, "FFmpeg 7.1.1 is bundled under the GPL; see licenses/ffmpeg/.")?;
@@ -199,7 +203,7 @@ pub fn run(args: &[&str]) -> Result<()> {
         write_qt_third_party(&mut text, &root, qt_code)?;
     }
     if os == Os::Linux {
-        if !static_qt {
+        if qt_linkage.is_none() {
             write_icu(&mut text, &root)?;
             write_ffmpeg(&mut text, &root)?;
         }
@@ -661,11 +665,11 @@ mod tests {
     fn takes_one_target_several_or_none() {
         assert_eq!(
             parse_args(&["out.txt"]).unwrap(),
-            Args { out: "out.txt", targets: vec![DEFAULT_TARGET], qt: None, static_qt: false }
+            Args { out: "out.txt", targets: vec![DEFAULT_TARGET], qt: None, qt_linkage: None }
         );
         assert_eq!(
             parse_args(&["out.txt", "--target", "x86_64-unknown-linux-gnu"]).unwrap(),
-            Args { out: "out.txt", targets: vec!["x86_64-unknown-linux-gnu"], qt: None, static_qt: false }
+            Args { out: "out.txt", targets: vec!["x86_64-unknown-linux-gnu"], qt: None, qt_linkage: None }
         );
         assert_eq!(
             parse_args(&["n.txt", "--target", "aarch64-apple-darwin", "--target", "x86_64-apple-darwin"])
@@ -674,7 +678,7 @@ mod tests {
                 out: "n.txt",
                 targets: vec!["aarch64-apple-darwin", "x86_64-apple-darwin"],
                 qt: None,
-                static_qt: false
+                qt_linkage: None
             }
         );
         assert!(parse_args(&[]).is_err());
@@ -699,7 +703,7 @@ mod tests {
                 out: "n.txt",
                 targets: vec!["x86_64-unknown-linux-gnu"],
                 qt: Some(("/qt/6.12.0/gcc_64", "pkg")),
-                static_qt: false
+                qt_linkage: None
             }
         );
         assert!(parse_args(&["n.txt", "--qt", "/qt"]).is_err());
@@ -708,7 +712,7 @@ mod tests {
     }
 
     #[test]
-    fn static_qt_requires_the_linux_installation() {
+    fn source_qt_requires_the_linux_installation_and_known_linkage() {
         let args = [
             "n.txt",
             "--target",
@@ -720,11 +724,17 @@ mod tests {
             "--qt-linkage",
             "static",
         ];
-        assert!(parse_args(&args).unwrap().static_qt);
+        assert_eq!(parse_args(&args).unwrap().qt_linkage, Some("static"));
         assert!(parse_args(&["n.txt", "--qt-linkage", "static"]).is_err());
         let mut invalid = args;
         invalid[2] = "x86_64-apple-darwin";
         assert!(parse_args(&invalid).is_err());
+        let mut shared = args;
+        shared[8] = "shared";
+        assert_eq!(parse_args(&shared).unwrap().qt_linkage, Some("shared"));
+        assert!(parse_args(&["n.txt", "--qt-linkage", "shared"]).is_err());
+        shared[8] = "unknown";
+        assert!(parse_args(&shared).is_err());
     }
 
     fn component(name: &str, version: &str, license: &str, copyright: &str) -> qt_sbom::Component {

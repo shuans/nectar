@@ -3,7 +3,7 @@
 set -Eeuo pipefail
 trap 'printf "error: Ubuntu 20.04 UI check failed (exit %s) at line %s: %s\n" "$?" "$LINENO" "$BASH_COMMAND" >&2' ERR
 package="$(cd "${1:?usage: check-ui.sh PACKAGE_DIR}" && pwd)"
-temporary="$(mktemp -d -t nectarlink-static-ui-XXXXXX)"
+temporary="$(mktemp -d -t nectarlink-focal-ui-XXXXXX)"
 trap 'rm -rf "$temporary"' EXIT
 mkdir -m700 "$temporary/runtime"
 export XDG_RUNTIME_DIR="$temporary/runtime" NECTARLINK_NO_ADB=1

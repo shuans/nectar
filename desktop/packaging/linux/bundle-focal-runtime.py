@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Bundle FFmpeg and its dependencies, retaining the host's glibc and GL drivers."""
+"""Bundle runtime dependencies, retaining the host's glibc and GL drivers."""
 
 from pathlib import Path
 import re
@@ -8,6 +8,7 @@ import subprocess
 import sys
 
 GLIBC = re.compile(r"lib(c|m|mvec|pthread|dl|rt|resolv|util|anl)\.so\.")
+GRAPHICS = re.compile(r"lib(GL|EGL|GLES|OpenGL|glapi|drm|gbm|vulkan|nvidia|cuda|xatracker)")
 
 
 def dependencies(path):
@@ -37,21 +38,21 @@ def package_owner(library):
 def bundle(ffmpeg, executable, destination):
     destination = Path(destination)
     library_dir = destination / "lib"
-    library_dir.mkdir(parents=True)
+    library_dir.mkdir(parents=True, exist_ok=True)
     copyright_dir = destination / "licenses" / "system-libraries"
     copyright_dir.mkdir(parents=True)
     private = list((Path(ffmpeg) / "lib").glob("*.so.*"))
     if not any(path.name.startswith("libavcodec.so.") for path in private):
         raise RuntimeError(f"No FFmpeg shared libraries in {ffmpeg}")
     libraries = set(private)
-    for path in private:
+    for path in [*private, Path(executable), *sorted(destination.rglob('*.so*'))]:
         libraries.update(dependencies(path))
-    libraries.update(
-        path for path in dependencies(executable)
-        if path.name.startswith(("libstdc++.", "libgcc_s."))
-    )
     for library in sorted(libraries):
-        if GLIBC.match(library.name) or library.name.startswith("ld-linux"):
+        if GLIBC.match(library.name) or GRAPHICS.match(library.name) or library.name.startswith("ld-linux"):
+            continue
+        if library.name.startswith('libQt6'):
+            if not (library_dir / library.name).is_file():
+                raise RuntimeError(f'Missing bundled Qt dependency: {library.name} (required from {library})')
             continue
         shutil.copy2(library, library_dir / library.name, follow_symlinks=True)
         if library not in private:

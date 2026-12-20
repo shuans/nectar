@@ -1,28 +1,33 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# CI-only: build Qt statically against Ubuntu 20.04, retaining native GL drivers.
+# CI-only: build against Ubuntu 20.04, retaining native GL drivers.
 set -Eeuo pipefail
-trap 'printf "error: static desktop build failed (exit %s) at line %s: %s\n" "$?" "$LINENO" "$BASH_COMMAND" >&2' ERR
+trap 'printf "error: Ubuntu 20.04 desktop build failed (exit %s) at line %s: %s\n" "$?" "$LINENO" "$BASH_COMMAND" >&2' ERR
 mode="${1:-build}"
 if [[ "$mode" != build && "$mode" != prepare ]]; then
-    echo "error: usage: build-static-desktop.sh [prepare|build]" >&2
+    echo "error: usage: build-focal-desktop.sh [prepare|build]" >&2
     exit 1
 fi
 
 if [[ "${NECTARLINK_CONTAINER_BUILD:-}" != 1 || "$EUID" != 0 || "$(uname -m)" != x86_64 ]]; then
-    echo "error: use the Static Linux Desktop workflow; this script requires its x86_64 build container." >&2
+    echo "error: use a Linux Desktop workflow; this script requires its x86_64 build container." >&2
     exit 1
 fi
 # shellcheck disable=SC1091
 source /etc/os-release
 if [[ "$ID" != ubuntu || "$VERSION_ID" != 20.04 ]]; then
-    echo "error: the static desktop must be built against Ubuntu 20.04 (glibc 2.31)." >&2
+    echo "error: the desktop must be built against Ubuntu 20.04 (glibc 2.31)." >&2
+    exit 1
+fi
+linkage="${QT_LINKAGE:?QT_LINKAGE must be static or shared}"
+if [[ "$linkage" != static && "$linkage" != shared ]]; then
+    echo "error: QT_LINKAGE must be static or shared, got $linkage" >&2
     exit 1
 fi
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 cd "$root"
-prefix="${STATIC_DESKTOP_DEPS:?STATIC_DESKTOP_DEPS must name the dependency cache}"
+prefix="${FOCAL_DESKTOP_DEPS:?FOCAL_DESKTOP_DEPS must name the dependency cache}"
 jobs="${BUILD_JOBS:-2}"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
@@ -42,13 +47,14 @@ apt-get install -y --no-install-recommends \
     libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
     dbus-x11 xvfb xauth mesa-utils shellcheck
 export CC=gcc-10 CXX=g++-10
+export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=gcc-10
 export CFLAGS="-march=x86-64 -mtune=generic" CXXFLAGS="-march=x86-64 -mtune=generic"
 export CARGO_HOME="$prefix/cargo" RUSTUP_HOME="$prefix/rustup"
 export PATH="$CARGO_HOME/bin:$PATH"
 export CARGO_BUILD_JOBS="$jobs" CMAKE_BUILD_PARALLEL_LEVEL="$jobs"
 export RUSTFLAGS="-C target-cpu=x86-64"
 mkdir -p "$prefix"
-stage="$(mktemp -d -t nectarlink-static-desktop-XXXXXX)"
+stage="$(mktemp -d -t nectarlink-focal-desktop-XXXXXX)"
 trap 'rm -rf "$stage"' EXIT
 
 # Qt's SPDX JSON generator needs Python >= 3.9. Build the tools against the
@@ -92,7 +98,7 @@ if [[ ! -x "$CARGO_HOME/bin/rustup" ]]; then
 fi
 rustup toolchain install "$toolchain" --profile minimal --component rustfmt
 cargo fmt --all --check
-shellcheck desktop/packaging/linux/build-static-desktop.sh
+shellcheck desktop/packaging/linux/build-focal-desktop.sh
 cargo test --locked -p xtask
 
 qt="$prefix/qt"
@@ -107,7 +113,7 @@ if [[ ! -f "$prefix/dependencies-complete" ]]; then
         --exclude='*/qtwebengine/*' --exclude='*/qtquick3d/*'
     (
         cd "$stage/qt-build"
-        "$stage/qt-source/configure" -prefix "$qt" -static -release -opensource -confirm-license \
+        "$stage/qt-source/configure" -prefix "$qt" "-$linkage" -release -opensource -confirm-license \
             -nomake examples -nomake tests \
             -submodules qtbase,qtshadertools,qtdeclarative,qtsvg,qttools \
             -qt-zlib -qt-libpng -qt-libjpeg -qt-freetype -qt-harfbuzz -qt-pcre \
@@ -120,7 +126,6 @@ if [[ ! -f "$prefix/dependencies-complete" ]]; then
         cmake --build .
         cmake --install .
     )
-    test -f "$qt/lib/libQt6Core.a"
     mkdir -p "$prefix/licenses/qt"
     for module in qtbase qtdeclarative qtshadertools qtsvg qttools; do
         cp -aL "$stage/qt-source/$module/LICENSES" "$prefix/licenses/qt/$module"
@@ -145,64 +150,89 @@ if [[ ! -f "$prefix/dependencies-complete" ]]; then
     touch "$prefix/dependencies-complete"
 fi
 test "$("$qt/bin/qmake" -query QT_VERSION)" = 6.12.0
-test -f "$qt/lib/libQt6Core.a"
-test ! -e "$qt/lib/libQt6Core.so"
+if [[ "$linkage" == static ]]; then
+    test -f "$qt/lib/libQt6Core.a"
+    test ! -e "$qt/lib/libQt6Core.so"
+else
+    test -f "$qt/lib/libQt6Core.so.6"
+    test ! -e "$qt/lib/libQt6Core.a"
+fi
 test -e "$ffmpeg/lib/libavcodec.so.61"
 if [[ "$mode" == prepare ]]; then
-    echo "Static Qt and FFmpeg dependencies are ready."
+    echo "$linkage Qt and FFmpeg dependencies are ready."
     exit 0
 fi
 export QMAKE="$qt/bin/qmake" QT_ROOT_DIR="$qt" LRELEASE="$qt/bin/lrelease"
 export PKG_CONFIG_PATH="$ffmpeg/lib/pkgconfig:$qt/lib/pkgconfig"
-export LD_LIBRARY_PATH="$ffmpeg/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export LD_LIBRARY_PATH="$qt/lib:$ffmpeg/lib"
 
-support="$root/target/static-qt-support"
-mkdir -p "$support"
-bash desktop/packaging/linux/qt-bundle.sh --qml-modules | \
-    python3 -c 'import sys; print("\n".join("import " + x.strip().replace("/", ".") for x in sys.stdin) + "\nItem {}")' \
-    > "$support/Imports.qml"
-cp "$support/Imports.qml" desktop/packaging/linux/static-qt/Imports.qml
-cmake -S desktop/packaging/linux/static-qt -B "$support/build" -G 'Unix Makefiles' \
-    -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$qt" \
-    -DIMPORTS_QML="$root/desktop/packaging/linux/static-qt/Imports.qml"
-cmake --build "$support/build"
-python3 desktop/packaging/linux/static-qt/link_args.py \
-    "$support/build/CMakeFiles/nectarlink_static_qt.dir/link.txt" "$support/qt-link-args.rsp"
-export NECTARLINK_STATIC_QT_LINK_ARGS="$support/qt-link-args.rsp"
+if [[ "$linkage" == static ]]; then
+    support="$root/target/static-qt-support"
+    mkdir -p "$support"
+    bash desktop/packaging/linux/qt-bundle.sh --qml-modules | \
+        python3 -c 'import sys; print("\n".join("import " + x.strip().replace("/", ".") for x in sys.stdin) + "\nItem {}")' \
+        > "$support/Imports.qml"
+    cmake -S desktop/packaging/linux/static-qt -B "$support/build" -G 'Unix Makefiles' \
+        -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$qt" -DIMPORTS_QML="$support/Imports.qml"
+    cmake --build "$support/build"
+    python3 desktop/packaging/linux/static-qt/link_args.py \
+        "$support/build/CMakeFiles/nectarlink_static_qt.dir/link.txt" "$support/qt-link-args.rsp"
+    export NECTARLINK_STATIC_QT_LINK_ARGS="$support/qt-link-args.rsp"
+fi
 cargo build --locked --release --target x86_64-unknown-linux-gnu -p nectarlink-desktop -p nectarlink-mcp
 
 version=$(awk -F'"' '/^version = / {print $2; exit}' Cargo.toml)
 : "${version:?the workspace version is missing}"
-name="Nectarlink-$version-linux-x86_64-qt-static"
+if [[ "$linkage" == static ]]; then
+    name="Nectarlink-$version-linux-x86_64-qt-static"
+else
+    name="Nectarlink-$version-linux-x86_64-ubuntu20.04"
+fi
 package="$stage/$name"
 mkdir -p "$package"
 install -m755 target/x86_64-unknown-linux-gnu/release/nectarlink-desktop "$package/nectarlink-desktop"
 install -m755 target/x86_64-unknown-linux-gnu/release/nectarlink-agent "$package/nectarlink-agent"
-python3 desktop/packaging/linux/static-qt/bundle_runtime.py "$ffmpeg" "$package/nectarlink-desktop" "$package"
-cp -a "$prefix/licenses/qt" "$prefix/licenses/ffmpeg" "$package/licenses/"
 install -m644 LICENSE "$package/LICENSE"
+if [[ "$linkage" == shared ]]; then
+    bash desktop/packaging/linux/qt-bundle.sh "$QMAKE" "$package/lib" "$package/plugins" "$package/qml"
+    cat > "$package/qt.conf" <<'QTCONF'
+[Paths]
+Prefix = .
+Libraries = lib
+Plugins = plugins
+QmlImports = qml
+QTCONF
+    shipped="$package"
+else
+    shipped="$qt"
+fi
+python3 desktop/packaging/linux/bundle-focal-runtime.py "$ffmpeg" "$package/nectarlink-desktop" "$package"
+cp -a "$prefix/licenses/qt" "$prefix/licenses/ffmpeg" "$package/licenses/"
 cargo xtask notices "$package/THIRD-PARTY-NOTICES.txt" --target x86_64-unknown-linux-gnu \
-    --qt "$qt" --shipped "$qt" --qt-linkage static
+    --qt "$qt" --shipped "$shipped" --qt-linkage "$linkage"
 bash desktop/packaging/linux/build-translations.sh "$package"
 bash desktop/packaging/linux/install-icons.sh "$package/share/icons/hicolor"
 cat > "$package/run.sh" <<'LAUNCHER'
 #!/bin/sh
 set -eu
 directory=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-export LD_LIBRARY_PATH="$directory/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export LD_LIBRARY_PATH="$directory/lib"
+if [ -f "$directory/qt.conf" ]; then
+    export QT_PLUGIN_PATH="$directory/plugins" QML_IMPORT_PATH="$directory/qml" QML2_IMPORT_PATH="$directory/qml"
+fi
 exec "$directory/nectarlink-desktop" "$@"
 LAUNCHER
 chmod 755 "$package/run.sh"
 cat > "$package/README.txt" <<'README'
 NectarLink Desktop for x86_64 Linux (Ubuntu 20.04 / glibc 2.31 or newer)
 Run ./run.sh from your graphical desktop session.
-Qt 6.12.0 and its X11, Wayland, input-method and QML plugins are statically linked.
+Qt 6.12.0 and its X11, Wayland, input-method and QML plugins are included.
 FFmpeg 7.1.1 and its codec libraries are included in lib/.
 The system's glibc, X11/Wayland, fontconfig, D-Bus and OpenGL drivers are required.
 Sources: https://github.com/shuans/nectar and the URLs in THIRD-PARTY-NOTICES.txt.
 README
 
-bash desktop/packaging/linux/static-qt/check-package.sh "$package"
+bash desktop/packaging/linux/check-focal-package.sh "$package" "$linkage"
 mkdir -p dist
 tar --owner=0 --group=0 --numeric-owner -C "$stage" -czf "dist/$name.tar.gz" "$name"
 echo "Built dist/$name.tar.gz"

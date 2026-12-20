@@ -1,0 +1,70 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Ubuntu 20.04 Linux Desktop
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    name: Dynamic desktop (Ubuntu 20.04, x86_64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      DEPENDENCY_CACHE: /tmp/nectarlink-focal-desktop
+      # Separate from the static Qt cache: library linkage must match the app.
+      DEPENDENCY_KEY: qt-shared-6.12.0-focal-gcc10-python3.11.18-ffmpeg7.1.1-v1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Test runtime packaging and compatibility checks
+        run: python3 -m unittest discover -s .github/scripts -p 'test_focal_runtime.py'
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        id: dependencies
+        with:
+          path: ${{ env.DEPENDENCY_CACHE }}
+          key: ${{ env.DEPENDENCY_KEY }}
+      - name: Build shared Qt and FFmpeg against Ubuntu 20.04
+        run: |
+          mkdir -p "$DEPENDENCY_CACHE"
+          docker run --rm -v "$PWD:/work" -w /work \
+            -v "$DEPENDENCY_CACHE:/opt/nectarlink-focal-deps" \
+            -e NECTARLINK_CONTAINER_BUILD=1 -e FOCAL_DESKTOP_DEPS=/opt/nectarlink-focal-deps \
+            -e QT_LINKAGE=shared -e BUILD_JOBS=2 ubuntu:20.04 \
+            bash desktop/packaging/linux/build-focal-desktop.sh prepare
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        if: steps.dependencies.outputs.cache-hit != 'true'
+        with:
+          path: ${{ env.DEPENDENCY_CACHE }}
+          key: ${{ env.DEPENDENCY_KEY }}
+      - name: Build and package the dynamic desktop
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work \
+            -v "$DEPENDENCY_CACHE:/opt/nectarlink-focal-deps" \
+            -e NECTARLINK_CONTAINER_BUILD=1 -e FOCAL_DESKTOP_DEPS=/opt/nectarlink-focal-deps \
+            -e QT_LINKAGE=shared -e BUILD_JOBS=2 ubuntu:20.04 \
+            bash desktop/packaging/linux/build-focal-desktop.sh build
+      - name: Check all libraries and the UI in a fresh Ubuntu 20.04 without Qt
+        run: |
+          docker run --rm -v "$PWD/dist:/dist:ro" -v "$PWD/desktop/packaging/linux:/checks:ro" \
+            ubuntu:20.04 bash -euc '
+              apt-get update
+              apt-get install -y --no-install-recommends python3 binutils libc-bin \
+                libgl1-mesa-dri libglx-mesa0 libegl-mesa0 libegl1 libglib2.0-0 libx11-6 libx11-xcb1 libxcb1 libxcb-cursor0 \
+                libxcb-util1 libxcb-render0 libxcb-render-util0 libxcb-shape0 libxcb-randr0 \
+                libxcb-xfixes0 libxcb-sync1 libxcb-xinerama0 libxcb-xkb1 libxcb-keysyms1 \
+                libxcb-image0 libxcb-icccm4 libxcb-present0 libxkbcommon0 libxkbcommon-x11-0 \
+                libxi6 libxrender1 libxrandr2 libxcursor1 libxcomposite1 libxext6 libxfixes3 \
+                libxtst6 libwayland-client0 libwayland-cursor0 libwayland-egl1 libdbus-1-3 \
+                libfontconfig1 dbus-x11 xvfb xauth xz-utils
+              mkdir /tmp/package
+              tar -xzf /dist/*-ubuntu20.04.tar.gz -C /tmp/package
+              package=$(find /tmp/package -mindepth 1 -maxdepth 1 -type d)
+              bash /checks/check-focal-package.sh "$package" shared
+              bash /checks/check-focal-ui.sh "$package"'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: desktop-linux-x86_64-ubuntu20.04
+          path: dist/*-ubuntu20.04.tar.gz
+          if-no-files-found: error

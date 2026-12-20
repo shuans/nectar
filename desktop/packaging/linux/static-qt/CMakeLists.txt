@@ -17,6 +17,7 @@ endif()
 # Let Qt resolve its own plugin and library dependencies. The resulting link
 # command and plugin initializer objects are also used by the Rust executable.
 qt_add_executable(nectarlink_static_qt main.cpp)
+set_source_files_properties("${IMPORTS_QML}" PROPERTIES QT_RESOURCE_ALIAS Imports.qml)
 qt_add_qml_module(nectarlink_static_qt
     URI Nectarlink.StaticImports
     QML_FILES "${IMPORTS_QML}"
