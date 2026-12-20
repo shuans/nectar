@@ -812,6 +812,7 @@ mod tests {
             "Imlib2",
             "Libpng",
             "libpng-2.0",
+            "libtiff",
             "MIT",
             "MIT-open-group",
             "MPL-2.0",

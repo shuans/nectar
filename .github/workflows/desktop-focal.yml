@@ -23,8 +23,11 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         id: rust-build
         with:
-          path: target
-          key: focal-desktop-gcc10-qt6.12.0-rust-bfd-v1-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          # Debug incremental lock files are private to the build container.
+          path: |
+            target/release
+            target/x86_64-unknown-linux-gnu/release
+          key: focal-desktop-gcc10-qt6.12.0-rust-bfd-v2-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         id: dependencies
         with:
@@ -56,8 +59,10 @@ jobs:
           steps.rust-build.outputs.cache-hit != 'true' &&
           hashFiles('target/x86_64-unknown-linux-gnu/release/nectarlink-desktop') != ''
         with:
-          path: target
-          key: focal-desktop-gcc10-qt6.12.0-rust-bfd-v1-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          path: |
+            target/release
+            target/x86_64-unknown-linux-gnu/release
+          key: focal-desktop-gcc10-qt6.12.0-rust-bfd-v2-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
       - name: Check all libraries and the UI in a fresh Ubuntu 20.04 without Qt
         run: |
           docker run --rm -v "$PWD/dist:/dist:ro" -v "$PWD/desktop/packaging/linux:/checks:ro" \
