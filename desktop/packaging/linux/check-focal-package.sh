@@ -8,7 +8,7 @@ if [[ "$linkage" != static && "$linkage" != shared ]]; then
     echo "error: Qt linkage must be static or shared, got $linkage" >&2
     exit 1
 fi
-export LD_LIBRARY_PATH="$package/lib"
+unset LD_LIBRARY_PATH QT_PLUGIN_PATH QML_IMPORT_PATH QML2_IMPORT_PATH
 directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 python3 "$directory/check-focal-runtime.py" "$package" "$linkage"
-"$package/run.sh" --version
+"$package/nectarlink-desktop" --version

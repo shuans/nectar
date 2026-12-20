@@ -93,10 +93,16 @@ instructions. The archive includes private Qt, QML, input-method and FFmpeg
 libraries. It uses the host's glibc 2.31 or newer, display server and graphics
 drivers (including the distribution's `libopengl0` runtime), and does not require
 replacing Ubuntu 20.04's system Qt 5. Download
-`desktop-linux-x86_64-ubuntu20.04`, extract its `.tar.gz` and run `./run.sh`.
+`desktop-linux-x86_64-ubuntu20.04`, extract its `.tar.gz` and open
+`nectarlink-desktop` or run `./run.sh`. Each bundled library has a relative
+runtime search path, so direct launches also load the private FFmpeg dependencies.
+Phone mirroring does not require installing system video decoders or GStreamer
+plugins.
 CI verifies every bundled ELF library (including QML and platform plugins),
-rejects glibc symbols newer than 2.31, and opens Home and Settings in a fresh
-Ubuntu 20.04 container without Qt installed. Builds run in GitHub, not on the
+rejects glibc symbols newer than 2.31, decodes an H.264 keyframe, and opens Home
+and Settings by launching the executable directly in a fresh Ubuntu 20.04
+container without Qt or system video codecs installed. These checks clear
+launcher library and Qt paths. Builds run in GitHub, not on the
 local machine. The first Qt source build takes longer; dependencies are cached.
 
 For Qt static linking, run the **Static Linux Desktop** Actions

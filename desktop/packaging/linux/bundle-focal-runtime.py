@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Bundle runtime dependencies, retaining the host's glibc and GL drivers."""
 
+import os
 from pathlib import Path
 import re
 import shutil
@@ -51,6 +52,25 @@ def copy_qt_library(library, qt_library_dir, library_dir):
             raise RuntimeError(f'Bundled Qt dependency has a conflicting SONAME: {alias}')
 
 
+def relocate_runtime(destination):
+    destination = Path(destination).resolve(strict=True)
+    library_dir = destination / 'lib'
+    patched = 0
+    for library in sorted(destination.rglob('*')):
+        if library.is_symlink() or not library.is_file():
+            continue
+        with library.open('rb') as binary:
+            if binary.read(4) != b'\x7fELF':
+                continue
+        relative = os.path.relpath(library_dir, library.parent)
+        runpath = '$ORIGIN' if relative == '.' else '$ORIGIN/' + relative
+        # RUNPATH applies only to direct dependencies. Each library, including
+        # dlopened codecs and Qt plugins, must locate its own bundled children.
+        subprocess.run(['patchelf', '--set-rpath', runpath, str(library)], check=True)
+        patched += 1
+    print(f'Set relocatable library paths on {patched} bundled ELF files.')
+
+
 def bundle(ffmpeg, executable, destination, qt):
     destination = Path(destination)
     library_dir = destination / "lib"
@@ -77,6 +97,7 @@ def bundle(ffmpeg, executable, destination, qt):
             package = package_owner(library)
             copyright_file = Path("/usr/share/doc") / package / "copyright"
             shutil.copy2(copyright_file, copyright_dir / f"{package}.txt")
+    relocate_runtime(destination)
 
 
 if __name__ == "__main__":

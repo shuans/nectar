@@ -33,7 +33,7 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y --no-install-recommends \
     build-essential gcc-10 g++-10 python3 python3-pip ninja-build bison flex gperf perl \
-    pkg-config git curl ca-certificates xz-utils nasm \
+    pkg-config patchelf git curl ca-certificates xz-utils nasm \
     libgl1-mesa-dev libegl1-mesa-dev libx11-dev libx11-xcb-dev libxcb1-dev \
     libxcb-cursor-dev libxcb-util-dev libxcb-render0-dev libxcb-render-util0-dev \
     libxcb-shape0-dev libxcb-randr0-dev libxcb-xfixes0-dev libxcb-sync-dev \
@@ -216,7 +216,6 @@ cat > "$package/run.sh" <<'LAUNCHER'
 #!/bin/sh
 set -eu
 directory=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-export LD_LIBRARY_PATH="$directory/lib"
 if [ -f "$directory/qt.conf" ]; then
     export QT_PLUGIN_PATH="$directory/plugins" QML_IMPORT_PATH="$directory/qml" QML2_IMPORT_PATH="$directory/qml"
 fi
@@ -225,9 +224,10 @@ LAUNCHER
 chmod 755 "$package/run.sh"
 cat > "$package/README.txt" <<'README'
 NectarLink Desktop for x86_64 Linux (Ubuntu 20.04 / glibc 2.31 or newer)
-Run ./run.sh from your graphical desktop session.
+Open ./nectarlink-desktop or run ./run.sh from your graphical desktop session.
 Qt 6.12.0 and its X11, Wayland, input-method and QML plugins are included.
 FFmpeg 7.1.1 and its codec libraries are included in lib/.
+Phone mirroring does not require system video decoders or GStreamer codecs.
 The system's glibc, X11/Wayland, fontconfig, D-Bus, libopengl0 and OpenGL drivers are required.
 Sources: https://github.com/shuans/nectar and the URLs in THIRD-PARTY-NOTICES.txt.
 README

@@ -95,6 +95,12 @@ class LibraryCompatibility(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'loads Qt outside the package'):
             self.check()
 
+    def test_rejects_system_codecs_masking_a_missing_bundled_library_path(self):
+        (self.package / 'lib/libswresample.so.5').write_bytes(b'\x7fELF')
+        self.dependencies[self.plugin] = 'libswresample.so.5 => /usr/lib/libswresample.so.5 (0x1234)'
+        with self.assertRaisesRegex(RuntimeError, 'loads a bundled dependency outside the package'):
+            self.check()
+
     def test_rejects_wrong_linkage_and_missing_executables(self):
         self.dynamic.clear()
         with self.assertRaisesRegex(RuntimeError, 'expected shared Qt linkage'):
@@ -135,6 +141,41 @@ class RuntimeBundling(unittest.TestCase):
             self.assertNotIn('libc.so.6', copied)
             self.assertNotIn('libGL.so.1', copied)
             self.assertNotIn('libdrm.so.2', copied)
+
+
+class RelocatableRuntime(unittest.TestCase):
+    def test_each_library_finds_private_dependencies_from_its_own_directory(self):
+        with tempfile.TemporaryDirectory(prefix='nectar-runpath-test-') as temporary:
+            package = Path(temporary)
+            expected = {
+                'nectarlink-desktop': '$ORIGIN/lib',
+                'nectarlink-agent': '$ORIGIN/lib',
+                'lib/libavcodec.so.61': '$ORIGIN',
+                'plugins/platforms/libqxcb.so': '$ORIGIN/../../lib',
+                'qml/QtQuick/Controls/libqtquickcontrols2plugin.so': '$ORIGIN/../../../lib',
+            }
+            for name in expected:
+                path = package / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b'\x7fELF')
+            (package / 'lib/libavcodec.so').symlink_to('libavcodec.so.61')
+            (package / 'lib/linker-script.so').write_text('GROUP ( libcodec.so.61 )')
+            with patch.object(module.subprocess, 'run') as run:
+                module.relocate_runtime(package)
+            self.assertEqual(run.call_count, len(expected))
+            for name, runpath in expected.items():
+                run.assert_any_call(['patchelf', '--set-rpath', runpath, str(package / name)], check=True)
+
+    def test_patch_errors_stop_packaging(self):
+        with tempfile.TemporaryDirectory(prefix='nectar-runpath-failure-') as temporary:
+            package = Path(temporary)
+            (package / 'lib').mkdir()
+            library = package / 'lib/libavcodec.so.61'
+            library.write_bytes(b'\x7fELF')
+            failure = module.subprocess.CalledProcessError(1, ['patchelf', str(library)])
+            with patch.object(module.subprocess, 'run', side_effect=failure):
+                with self.assertRaises(module.subprocess.CalledProcessError):
+                    module.relocate_runtime(package)
 
 
 class QtLibraryBundling(unittest.TestCase):
