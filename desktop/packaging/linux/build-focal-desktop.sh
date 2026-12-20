@@ -52,7 +52,7 @@ export CFLAGS="-march=x86-64 -mtune=generic" CXXFLAGS="-march=x86-64 -mtune=gene
 export CARGO_HOME="$prefix/cargo" RUSTUP_HOME="$prefix/rustup"
 export PATH="$CARGO_HOME/bin:$PATH"
 export CARGO_BUILD_JOBS="$jobs" CMAKE_BUILD_PARALLEL_LEVEL="$jobs"
-export RUSTFLAGS="-C target-cpu=x86-64"
+export RUSTFLAGS="-C target-cpu=x86-64 -C link-arg=-fuse-ld=bfd"
 mkdir -p "$prefix"
 stage="$(mktemp -d -t nectarlink-focal-desktop-XXXXXX)"
 trap 'rm -rf "$stage"' EXIT
@@ -206,7 +206,7 @@ QTCONF
 else
     shipped="$qt"
 fi
-python3 desktop/packaging/linux/bundle-focal-runtime.py "$ffmpeg" "$package/nectarlink-desktop" "$package"
+python3 desktop/packaging/linux/bundle-focal-runtime.py "$ffmpeg" "$package/nectarlink-desktop" "$package" "$qt"
 cp -a "$prefix/licenses/qt" "$prefix/licenses/ffmpeg" "$package/licenses/"
 cargo xtask notices "$package/THIRD-PARTY-NOTICES.txt" --target x86_64-unknown-linux-gnu \
     --qt "$qt" --shipped "$shipped" --qt-linkage "$linkage"

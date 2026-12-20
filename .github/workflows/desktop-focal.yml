@@ -21,6 +21,11 @@ jobs:
       - name: Test runtime packaging and compatibility checks
         run: python3 -m unittest discover -s .github/scripts -p 'test_focal_runtime.py'
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        id: rust-build
+        with:
+          path: target
+          key: focal-desktop-gcc10-qt6.12.0-rust-bfd-v1-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         id: dependencies
         with:
           path: ${{ env.DEPENDENCY_CACHE }}
@@ -45,6 +50,14 @@ jobs:
             -e NECTARLINK_CONTAINER_BUILD=1 -e FOCAL_DESKTOP_DEPS=/opt/nectarlink-focal-deps \
             -e QT_LINKAGE=shared -e BUILD_JOBS=2 ubuntu:20.04 \
             bash desktop/packaging/linux/build-focal-desktop.sh build
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        if: >-
+          always() && steps.rust-build.outcome == 'success' &&
+          steps.rust-build.outputs.cache-hit != 'true' &&
+          hashFiles('target/x86_64-unknown-linux-gnu/release/nectarlink-desktop') != ''
+        with:
+          path: target
+          key: focal-desktop-gcc10-qt6.12.0-rust-bfd-v1-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
       - name: Check all libraries and the UI in a fresh Ubuntu 20.04 without Qt
         run: |
           docker run --rm -v "$PWD/dist:/dist:ro" -v "$PWD/desktop/packaging/linux:/checks:ro" \

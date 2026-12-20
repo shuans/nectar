@@ -35,12 +35,29 @@ def package_owner(library):
     return owners.pop()
 
 
-def bundle(ffmpeg, executable, destination):
+def copy_qt_library(library, qt_library_dir, library_dir):
+    source = library.resolve(strict=True)
+    if source.parent != qt_library_dir:
+        raise RuntimeError(f'Qt dependency is outside the selected Qt install: {library} -> {source}')
+    target = library_dir / source.name
+    if not target.is_file():
+        shutil.copy2(source, target)
+        print(f'Bundled Qt dependency: {source.name}')
+    alias = library_dir / library.name
+    if alias.name != target.name:
+        if not alias.exists() and not alias.is_symlink():
+            alias.symlink_to(target.name)
+        if alias.resolve(strict=True) != target.resolve(strict=True):
+            raise RuntimeError(f'Bundled Qt dependency has a conflicting SONAME: {alias}')
+
+
+def bundle(ffmpeg, executable, destination, qt):
     destination = Path(destination)
     library_dir = destination / "lib"
     library_dir.mkdir(parents=True, exist_ok=True)
     copyright_dir = destination / "licenses" / "system-libraries"
     copyright_dir.mkdir(parents=True)
+    qt_library_dir = (Path(qt) / 'lib').resolve(strict=True)
     private = list((Path(ffmpeg) / "lib").glob("*.so.*"))
     if not any(path.name.startswith("libavcodec.so.") for path in private):
         raise RuntimeError(f"No FFmpeg shared libraries in {ffmpeg}")
@@ -51,8 +68,9 @@ def bundle(ffmpeg, executable, destination):
         if GLIBC.match(library.name) or GRAPHICS.match(library.name) or library.name.startswith("ld-linux"):
             continue
         if library.name.startswith('libQt6'):
-            if not (library_dir / library.name).is_file():
-                raise RuntimeError(f'Missing bundled Qt dependency: {library.name} (required from {library})')
+            # ldd includes the complete dependency tree for each shipped plugin.
+            # Keep the real filename for Qt's SBOM as well as its runtime SONAME.
+            copy_qt_library(library, qt_library_dir, library_dir)
             continue
         shutil.copy2(library, library_dir / library.name, follow_symlinks=True)
         if library not in private:
@@ -62,6 +80,6 @@ def bundle(ffmpeg, executable, destination):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 4:
-        raise SystemExit("usage: bundle_runtime.py FFMPEG_PREFIX DESKTOP_BINARY PACKAGE_DIR")
+    if len(sys.argv) != 5:
+        raise SystemExit("usage: bundle-focal-runtime.py FFMPEG_PREFIX DESKTOP_BINARY PACKAGE_DIR QT_PREFIX")
     bundle(*sys.argv[1:])

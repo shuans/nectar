@@ -111,18 +111,23 @@ class RuntimeBundling(unittest.TestCase):
             ffmpeg = root / 'ffmpeg'
             (ffmpeg / 'lib').mkdir(parents=True)
             (ffmpeg / 'lib/libavcodec.so.61').touch()
+            qt = root / 'qt'
+            (qt / 'lib').mkdir(parents=True)
+            (qt / 'lib/libQt6Core.so.6.12.0').touch()
+            (qt / 'lib/libQt6Core.so.6').symlink_to('libQt6Core.so.6.12.0')
             package = root / 'package'
             (package / 'lib').mkdir(parents=True)
-            (package / 'lib/libQt6Core.so.6').touch()
+            (package / 'lib/libQt6Core.so.6.12.0').touch()
+            (package / 'lib/libQt6Core.so.6').symlink_to('libQt6Core.so.6.12.0')
             plugin = package / 'plugins/libqxcb.so'
             plugin.parent.mkdir()
             plugin.touch()
-            libraries = [root / name for name in ('libQt6Core.so.6', 'libxcb-cursor.so.0',
-                                                   'libc.so.6', 'libGL.so.1', 'libdrm.so.2')]
+            libraries = [qt / 'lib/libQt6Core.so.6', *[root / name for name in (
+                'libxcb-cursor.so.0', 'libc.so.6', 'libGL.so.1', 'libdrm.so.2')]]
             with patch.object(module, 'dependencies', return_value=libraries) as dependencies, \
                     patch.object(module, 'package_owner', return_value='libxcb-cursor0'), \
                     patch.object(module.shutil, 'copy2') as copy:
-                module.bundle(ffmpeg, root / 'nectarlink-desktop', package)
+                module.bundle(ffmpeg, root / 'nectarlink-desktop', package, qt)
             dependencies.assert_any_call(plugin)
             copied = {call.args[1].name for call in copy.call_args_list}
             self.assertIn('libavcodec.so.61', copied)
@@ -130,6 +135,36 @@ class RuntimeBundling(unittest.TestCase):
             self.assertNotIn('libc.so.6', copied)
             self.assertNotIn('libGL.so.1', copied)
             self.assertNotIn('libdrm.so.2', copied)
-            with patch.object(module, 'dependencies', return_value=[libraries[0]]), \
-                    self.assertRaisesRegex(RuntimeError, 'Missing bundled Qt dependency'):
-                module.bundle(ffmpeg, root / 'nectarlink-desktop', root / 'missing-qt-package')
+
+
+class QtLibraryBundling(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix='nectar-qt-dependency-test-')
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.qt_libraries = self.root / 'qt/lib'
+        self.qt_libraries.mkdir(parents=True)
+        self.destination = self.root / 'package/lib'
+        self.destination.mkdir(parents=True)
+        self.real_name = 'libQt6EglFSDeviceIntegration.so.6.12.0'
+        self.soname = 'libQt6EglFSDeviceIntegration.so.6'
+        (self.qt_libraries / self.real_name).write_bytes(b'Qt EGLFS dependency fixture')
+        (self.qt_libraries / self.soname).symlink_to(self.real_name)
+
+    def test_copies_an_unlisted_platform_dependency_with_its_real_name_and_soname(self):
+        module.copy_qt_library(self.qt_libraries / self.soname, self.qt_libraries, self.destination)
+        self.assertEqual((self.destination / self.real_name).read_bytes(), b'Qt EGLFS dependency fixture')
+        self.assertTrue((self.destination / self.soname).is_symlink())
+        self.assertEqual((self.destination / self.soname).resolve(), self.destination / self.real_name)
+
+    def test_rejects_a_dependency_from_another_qt_install(self):
+        other = self.root / self.soname
+        other.write_bytes(b'wrong Qt install')
+        with self.assertRaisesRegex(RuntimeError, 'outside the selected Qt install'):
+            module.copy_qt_library(other, self.qt_libraries, self.destination)
+
+    def test_rejects_a_conflicting_soname(self):
+        (self.destination / 'other.so').touch()
+        (self.destination / self.soname).symlink_to('other.so')
+        with self.assertRaisesRegex(RuntimeError, 'conflicting SONAME'):
+            module.copy_qt_library(self.qt_libraries / self.soname, self.qt_libraries, self.destination)
