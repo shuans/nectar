@@ -37,10 +37,10 @@ apt-get install -y --no-install-recommends \
     libxi-dev libxrender-dev libxrandr-dev libxcursor-dev libxcomposite-dev \
     libxext-dev libxfixes-dev libxtst-dev libwayland-dev wayland-protocols \
     libdbus-1-dev libfontconfig1-dev libfreetype6-dev libdrm-dev libva-dev \
-    libx264-dev libvdpau-dev libssl-dev \
+    libx264-dev libvdpau-dev libssl-dev zlib1g-dev libffi-dev \
+    libbz2-dev liblzma-dev libreadline-dev libsqlite3-dev \
     libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
     dbus-x11 xvfb xauth mesa-utils shellcheck
-python3 -m pip install cmake==3.30.5 spdx-tools==0.8.3
 export CC=gcc-10 CXX=g++-10
 export CFLAGS="-march=x86-64 -mtune=generic" CXXFLAGS="-march=x86-64 -mtune=generic"
 export CARGO_HOME="$prefix/cargo" RUSTUP_HOME="$prefix/rustup"
@@ -50,6 +50,37 @@ export RUSTFLAGS="-C target-cpu=x86-64"
 mkdir -p "$prefix"
 stage="$(mktemp -d -t nectarlink-static-desktop-XXXXXX)"
 trap 'rm -rf "$stage"' EXIT
+
+# Qt's SPDX JSON generator needs Python >= 3.9. Build the tools against the
+# same glibc baseline as Qt, in an isolated prefix owned by this CI build.
+if [[ ! -x "$prefix/python/bin/python3.11" ]]; then
+    curl -fL --retry 3 --connect-timeout 30 \
+        https://www.python.org/ftp/python/3.11.18/Python-3.11.18.tar.xz -o "$stage/python.tar.xz"
+    echo "9120e0a653868f6e3698d36cdd99e5a58903ec9469e448f21d98f7b16d8fa290  $stage/python.tar.xz" | sha256sum -c -
+    tar -xf "$stage/python.tar.xz" -C "$stage"
+    (
+        cd "$stage/Python-3.11.18"
+        ./configure --prefix="$prefix/python" --with-ensurepip=install
+        make -j"$jobs"
+        make altinstall
+    )
+    rm -rf "$stage/Python-3.11.18" "$stage/python.tar.xz"
+fi
+"$prefix/python/bin/python3.11" -m venv "$prefix/build-tools"
+build_python="$prefix/build-tools/bin/python"
+export PATH="$prefix/build-tools/bin:$PATH"
+"$build_python" -m pip install cmake==3.30.5 spdx-tools==0.8.3
+"$build_python" - <<'PY'
+import ctypes
+import ssl
+import sys
+import zlib
+import spdx_tools.spdx.clitools.pyspdxtools
+
+if sys.version_info[:3] != (3, 11, 18):
+    raise SystemExit(f"error: the build requires Python 3.11.18, got {sys.version}")
+print(f"Qt SBOM build interpreter: {sys.executable} (Python {sys.version.split()[0]})")
+PY
 
 toolchain=$(awk -F'"' '/^channel = / {print $2; exit}' rust-toolchain.toml)
 : "${toolchain:?the pinned Rust toolchain is missing}"
@@ -83,6 +114,7 @@ if [[ ! -f "$prefix/dependencies-complete" ]]; then
             -no-icu -no-openssl -dbus-linked -xcb -feature-wayland -opengl desktop -- \
             -DQT_GENERATE_SBOM=ON -DQT_SBOM_GENERATE_SPDX_V2_JSON=ON \
             -DQT_SBOM_REQUIRE_GENERATE_SPDX_V2_JSON=ON \
+            -DQT_SBOM_PYTHON_INTERP="$build_python" -DPython3_EXECUTABLE="$build_python" \
             '-DCMAKE_C_FLAGS=-march=x86-64 -mtune=generic' \
             '-DCMAKE_CXX_FLAGS=-march=x86-64 -mtune=generic'
         cmake --build .

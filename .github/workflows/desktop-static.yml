@@ -15,7 +15,7 @@ jobs:
     env:
       DEPENDENCY_CACHE: /tmp/nectarlink-static-desktop
       # Bump when changing the Qt/FFmpeg dependency configuration.
-      DEPENDENCY_KEY: qt-static-6.12.0-focal-gcc10-ffmpeg7.1.1-v1
+      DEPENDENCY_KEY: qt-static-6.12.0-focal-gcc10-python3.11.18-ffmpeg7.1.1-v2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
